@@ -30,6 +30,8 @@ export interface Params {
   personModel: PersonModel
   /** 人物の信頼度がこの値を超えたら被写体とみなす（0〜1）。 */
   personThreshold: number
+  /** 見つけた人物の周りを正方形に切り出して、検出し直す（縁が細かくなり、誤検出が減る。時間は約 1.5 倍）。 */
+  personRefine: boolean
   threshold: number
   softness: number
   maskBlur: number
@@ -68,6 +70,7 @@ export const DEFAULT_PARAMS: Params = {
   detection: 'difference',
   personModel: 'selfie',
   personThreshold: 0.5,
+  personRefine: true,
   threshold: 30,
   softness: 20,
   maskBlur: 1.5,
