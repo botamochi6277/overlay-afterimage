@@ -1,3 +1,6 @@
+export type Detection = 'difference' | 'person' | 'hybrid'
+export type PersonModel = 'selfie' | 'multiclass'
+
 /**
  * 残像エフェクトのパラメータ。Python 版 (afterimage.py) のオプションに対応する。
  * px 単位の値は「処理解像度（Max width で縮小した後の画像）」でのピクセル数。
@@ -21,6 +24,12 @@ export interface Params {
   vignette: number
 
   // --- subject ---
+  /** 被写体の見つけ方。difference = 背景との差分 / person = MediaPipe の人物切り抜き / hybrid = 両方。 */
+  detection: Detection
+  /** 人物切り抜きに使う MediaPipe のモデル。 */
+  personModel: PersonModel
+  /** 人物の信頼度がこの値を超えたら被写体とみなす（0〜1）。 */
+  personThreshold: number
   threshold: number
   softness: number
   maskBlur: number
@@ -56,6 +65,9 @@ export const DEFAULT_PARAMS: Params = {
   dimTint: '#ffffff',
   vignette: 0,
 
+  detection: 'difference',
+  personModel: 'selfie',
+  personThreshold: 0.5,
   threshold: 30,
   softness: 20,
   maskBlur: 1.5,

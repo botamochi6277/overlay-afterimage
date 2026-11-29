@@ -12,6 +12,14 @@ interface Props {
   hasBackgroundImage: boolean
 }
 
+const DETECTION_HINT: Record<Params['detection'], string> = {
+  difference: 'The subject is whatever differs from the background. A subject that stands still needs a background image.',
+  person:
+    'The subject is the person found by MediaPipe: no background needed, but a held object such as a sword is not included. The model is downloaded from Google the first time.',
+  hybrid:
+    'Person plus difference: the body comes from MediaPipe, a sword and the edges from the difference. The model is downloaded from Google the first time.',
+}
+
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Stack spacing={1}>
@@ -70,14 +78,32 @@ export function Controls({ params, onChange, hasBackgroundImage }: Props) {
       </Section>
 
       <Section title="Subject mask">
+        <ToggleButtonGroup size="small" exclusive fullWidth value={params.detection}
+          onChange={(_, v: Params['detection'] | null) => { if (v) onChange({ detection: v }) }}>
+          <ToggleButton value="difference">Difference</ToggleButton>
+          <ToggleButton value="person">Person</ToggleButton>
+          <ToggleButton value="hybrid">Hybrid</ToggleButton>
+        </ToggleButtonGroup>
+        <Typography variant="caption" color="text.secondary">{DETECTION_HINT[params.detection]}</Typography>
+        {params.detection !== 'difference' && (
+          <>
+            <ToggleButtonGroup size="small" exclusive fullWidth value={params.personModel}
+              onChange={(_, v: Params['personModel'] | null) => { if (v) onChange({ personModel: v }) }}>
+              <ToggleButton value="selfie">Selfie model</ToggleButton>
+              <ToggleButton value="multiclass">Multiclass model</ToggleButton>
+            </ToggleButtonGroup>
+            <ParamSlider label="Person threshold" value={params.personThreshold} min={0.05} max={0.95}
+              step={0.05} onChange={num('personThreshold')} />
+          </>
+        )}
         <ParamSlider label="Threshold" value={params.threshold} min={0} max={120}
-          onChange={num('threshold')} />
+          disabled={params.detection === 'person'} onChange={num('threshold')} />
         <ParamSlider label="Softness" value={params.softness} min={1} max={80}
-          onChange={num('softness')} />
+          disabled={params.detection === 'person'} onChange={num('softness')} />
         <ParamSlider label="Mask blur (px)" value={params.maskBlur} min={0} max={8} step={0.5}
           onChange={num('maskBlur')} />
         <ParamSlider label="Limit to motion (px, 0 = off)" value={params.limitToMotion} min={0}
-          max={60} onChange={num('limitToMotion')} />
+          max={60} disabled={params.detection === 'person'} onChange={num('limitToMotion')} />
       </Section>
 
       <Section title="Afterimage">

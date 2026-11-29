@@ -13,6 +13,7 @@ This is the web port of the Python scripts in `overlay_images` (`afterimage.py`,
 - Estimate the background from the frames (per-pixel percentile), or use your own background image.
 - Extract the moving subject by differencing against the background (soft threshold, 3×3 median, blur).
 - Optionally limit the subject to where motion happened, which removes false detections caused by a misaligned background image.
+- **Experimental:** detect the person with [MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter) instead of (**Person**) or together with (**Hybrid**) the background difference. A person who stands still is found without a person-free background image.
 - Draw fading, tinted afterimages with glow, an aura around the current subject, and a dimmed / tinted / vignetted background.
 - Play the preview with a play / pause button and a seek bar under it (with an optional loop), pick recommended settings (presets) for the afterimage and for the background, and save the preview as a PNG.
 - Export the whole animation as an MP4 (H.264) or a GIF.
@@ -46,6 +47,7 @@ Most parameters map directly to the options of `afterimage.py`:
 | Frames | Max width | `--scale` (here you set the target width instead of a factor) |
 | Background | Estimate / Image, Percentile | `--background-image`, `make_background.py --percentile` |
 | Background | Dim, Dim tint, Vignette | `--dim`, `--dim-tint`, `--vignette` |
+| Subject mask | Difference / Person / Hybrid, model, Person threshold | (web app only: MediaPipe person detection) |
 | Subject mask | Threshold, Softness, Mask blur | `--threshold`, `--softness`, `--mask-blur` |
 | Subject mask | Limit to motion | `--limit-to-motion` |
 | Afterimage | Trail, Trail step, Color, Tint, Strength, Fade | `--trail`, `--trail-step`, `--color`, `--tint`, `--strength`, `--fade` |
@@ -63,6 +65,8 @@ Frames are uploaded to one 2D array texture. Each update only recomputes the sta
 4. **Composite**: one shader draws the dimmed background and the afterimages oldest-first (opacity `mask × strength × (1 − (age−1)/trail)^fade`, tinted), and accumulates a glow source in a second render target.
 5. **Final pass**: the blurred glow and the blurred mask of the current frame (aura) are added, then the current subject is composited on top in its original colors.
 
+**Person detection (experimental)** runs MediaPipe's Image Segmenter on every frame in the browser (GPU delegate, with a CPU fallback). The frames are read back from the GPU one by one, the model returns a person confidence mask, and the masks are uploaded into a second array texture. In the mask pass the confidence is blurred like the difference mask and passed through a soft threshold (`smoothstep(t - 0.15, t + 0.15, confidence)`), then the mask is chosen by the mode: *Difference* (only the difference mask), *Person* (only the person mask) or *Hybrid* (the larger of the two per pixel). Until the person masks are ready, the preview keeps using the difference mask. The masks are computed once per loaded frame set and model; changing the mode or the threshold afterwards is instant. Two models are offered: **Selfie** (person / background) and **Multiclass** (hair, skin, clothes, ...; the person is everything that is not background).
+
 **Video input** decodes the video with WebCodecs through mediabunny (the same library as the MP4 export). The timestamps `start + i / fps` are decoded in order, each frame is scaled to the processing resolution while decoding, and the rotation stored in the file (for example from a phone held upright) is applied. Unlike seeking a `<video>` element, the frames are exact and it also works when the tab is in the background. The extraction frame rate is also used as the playback and export frame rate. Changing **Max width** later re-extracts the frames from the same video.
 
 **Export** renders each frame in turn on the same canvas:
@@ -79,6 +83,8 @@ Measured on one machine with 47 frames at 1280×724: moving the preview frame, o
 - At most 120 frames are loaded; if there are more, they are thinned out evenly. Frames are kept in GPU memory (1280×720 × 4 bytes ≈ 3.7 MB each), so raise **Max width** with care.
 - All frames are resized to the size of the first frame.
 - With automatic background estimation, a subject that stays in roughly the same place blends into the background (same as the Python version). Build a person-free background image with `make_background.py` (`--percentile 92–96`) and load it.
+- Person detection (experimental) needs a network connection the first time: the model file (`.tflite`) is fetched from Google's MediaPipe storage (`storage.googleapis.com`). Your images are not uploaded; only the model is downloaded. The MediaPipe runtime (a 14.7 MB WebAssembly file) is part of this site's own build and is loaded only when you first choose Person or Hybrid. To avoid the Google download, put the model files in `public/` and change `MODEL_URLS` in `src/lib/segmenter.ts`.
+- What to expect from person detection, from a test on a cosplay clip (helmet, black hakama, a glowing sword): the **Selfie** model finds the body including the helmet, but it misses the scabbard and sometimes includes a patch of wall around the bright sword; **Hybrid** adds the scabbard and the sword from the difference mask. The **Multiclass** model missed the helmet. Results depend heavily on the footage, so compare the three modes on your own frames. About 3 s for 47 frames at 1280×724 once the model is cached.
 - Video input also needs WebCodecs, and the video's codec must be decodable by your browser. H.264 (AVC) works almost everywhere; H.265 (HEVC, the default of many phones) depends on the browser and the hardware. If it is not supported you get an error in the dialog: convert the video to H.264 first (for example `ffmpeg -i in.mov -c:v libx264 -pix_fmt yuv420p out.mp4`).
 - MP4 export needs a browser with WebCodecs (recent Chrome or Edge; Safari and Firefox support varies). If it is not available, use GIF.
 - GIFs have only 256 colors and no dithering, so smooth dark gradients can show banding, and the files get large quickly. Lower the GIF width to shrink them.

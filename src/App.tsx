@@ -36,7 +36,7 @@ declare global {
 
 type Status =
   | { kind: 'idle' }
-  | { kind: 'loading'; done: number; total: number }
+  | { kind: 'loading'; label: string; done: number; total: number }
   | { kind: 'error'; message: string }
 
 /** フレームの読み込み元。解像度を変えたときの読み直しのため、直近のものを覚えておく。 */
@@ -45,6 +45,8 @@ type LoadSource =
   | { kind: 'video'; file: File; start: number; end: number; fps: number }
 
 interface Info {
+  /** 読み込みのたびに増える番号。フレームが入れ替わったことを知るために使う。 */
+  id: number
   frames: number
   width: number
   height: number
@@ -60,6 +62,9 @@ export default function App() {
   const rendererRef = useRef<AfterimageRenderer | null>(null)
   const sourceRef = useRef<LoadSource | null>(null)
   const loadSeq = useRef(0)
+  const infoSeq = useRef(0)
+  const segToken = useRef<{ cancelled: boolean } | null>(null) // 進行中の人物検出（打ち切り用）
+  const personKeyRef = useRef('') // 人物マスクを作り終えた「フレームの読み込み + モデル」
 
   const [params, setParams] = useState<Params>(DEFAULT_PARAMS)
   const [status, setStatus] = useState<Status>({ kind: 'idle' })
@@ -68,6 +73,7 @@ export default function App() {
   const [bgTick, setBgTick] = useState(0)
   const [dragging, setDragging] = useState(false)
   const [videoFile, setVideoFile] = useState<File | null>(null) // 取り込みダイアログで開いている動画
+  const [segNote, setSegNote] = useState<string | null>(null) // 人物マスクを作った結果の表示（モデル・時間）
   const [exporting, setExporting] = useState<ExportProgress | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -102,11 +108,12 @@ export default function App() {
       return
     }
     const seq = ++loadSeq.current
+    const label = 'Loading frames…'
     const onProgress = (done: number, total: number) => {
-      if (seq === loadSeq.current) setStatus({ kind: 'loading', done, total })
+      if (seq === loadSeq.current) setStatus({ kind: 'loading', label, done, total })
     }
     // 画像は枚数が最初から分かる。動画は開いて調べるまで分からない（total 0 = 不定）
-    setStatus({ kind: 'loading', done: 0, total: source.kind === 'images' ? images.length : 0 })
+    setStatus({ kind: 'loading', label, done: 0, total: source.kind === 'images' ? images.length : 0 })
     try {
       let res: DecodedFrames
       if (source.kind === 'images') {
@@ -127,7 +134,11 @@ export default function App() {
       }
       renderer.setFrames(res.bitmaps, res.width, res.height)
       res.bitmaps.forEach((b) => b.close())
-      setInfo({ frames: res.bitmaps.length, width: res.width, height: res.height, thinned: res.thinned })
+      setInfo({
+        id: ++infoSeq.current, frames: res.bitmaps.length, width: res.width, height: res.height,
+        thinned: res.thinned,
+      })
+      setSegNote(null)
       setPlaying(false)
       setStatus({ kind: 'idle' })
     } catch (e) {
@@ -162,6 +173,62 @@ export default function App() {
     const id = setTimeout(() => void load(source, params.maxWidth), 300)
     return () => clearTimeout(id)
   }, [params.maxWidth, load])
+
+  // 人物マスク（MediaPipe）: person / hybrid が選ばれていて、まだ作っていなければ、全フレームで作る。
+  // 作り終わるまでは、レンダラが差分で表示する。
+  useEffect(() => {
+    const renderer = rendererRef.current
+    if (!renderer || !info || exporting || params.detection === 'difference') return
+    const model = params.personModel
+    const key = `${info.id}:${model}`
+    if (personKeyRef.current === key) return
+    const token = { cancelled: false }
+    segToken.current = token
+    const frames = info.frames
+    // 条件が変わって打ち切られた（次の検出に引き継がれていない）なら、読み込み表示を消す
+    const abandon = () => {
+      if (segToken.current === token) setStatus({ kind: 'idle' })
+    }
+    void (async () => {
+      const label = 'Detecting people…'
+      setStatus({ kind: 'loading', label, done: 0, total: 0 })
+      try {
+        const t0 = performance.now()
+        const { createPersonSegmenter } = await import('./lib/segmenter')
+        const segmenter = await createPersonSegmenter(model)
+        try {
+          const masks: Uint8Array[] = []
+          for (let i = 0; i < frames; i++) {
+            if (token.cancelled) return abandon()
+            masks.push(segmenter.segment(renderer.readFrame(i)))
+            setStatus({ kind: 'loading', label, done: i + 1, total: frames })
+            await new Promise<void>((resolve) => setTimeout(resolve, 0)) // 進捗を描画させる
+          }
+          if (token.cancelled) return abandon()
+          renderer.setPersonMasks(masks)
+          personKeyRef.current = key
+          const seconds = (performance.now() - t0) / 1000
+          console.info('[MediaPipe]', {
+            model, labels: segmenter.info.labels, maskCount: segmenter.info.maskCount,
+            delegate: segmenter.info.delegate, frames, seconds: +seconds.toFixed(2),
+          })
+          setSegNote(`Person masks · ${model} · ${seconds.toFixed(1)} s · ${segmenter.info.delegate}`)
+          setStatus({ kind: 'idle' })
+          setBgTick((t) => t + 1)
+        } finally {
+          segmenter.close()
+        }
+      } catch (e) {
+        if (!token.cancelled) {
+          setStatus({ kind: 'error', message: `Person detection failed: ${errorMessage(e)}` })
+          patch({ detection: 'difference' })
+        }
+      }
+    })()
+    return () => {
+      token.cancelled = true // 条件が変わったら、進行中の検出を打ち切る
+    }
+  }, [info, params.detection, params.personModel, exporting, patch])
 
   // パラメータが変わったら再描画（1 フレームにまとめる）
   useEffect(() => {
@@ -349,7 +416,7 @@ export default function App() {
       >
         {loading && (
           <Paper elevation={8} sx={{ p: 3, width: 'min(420px, 80vw)' }}>
-            <Typography variant="h6" gutterBottom>Loading frames…</Typography>
+            <Typography variant="h6" gutterBottom>{loading.label}</Typography>
             {/* 総数がまだ分からない間（動画を開いて調べている間）は、不定の進捗にする */}
             <LinearProgress
               variant={loading.total > 0 ? 'determinate' : 'indeterminate'}
@@ -443,6 +510,7 @@ export default function App() {
               <Chip size="small" label={`${info.frames} frames`} />
               <Chip size="small" label={`${info.width}×${info.height}`} />
               {info.thinned && <Chip size="small" color="warning" label="thinned to fit memory" />}
+              {segNote && <Chip size="small" color="success" label={segNote} />}
             </Stack>
           )}
 

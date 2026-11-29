@@ -122,6 +122,9 @@ export class AfterimageRenderer {
   private med: WebGLTexture | null = null
   private tmpA: WebGLTexture | null = null
   private tmpB: WebGLTexture | null = null
+  private tmpC: WebGLTexture | null = null // 人物マスクの作業用
+  private tmpD: WebGLTexture | null = null
+  private personArr: WebGLTexture | null = null // 人物マスク（MediaPipe の信頼度）。フレームごとに 1 層
   private env: WebGLTexture | null = null
   private roi: WebGLTexture | null = null
   private canvasTex: WebGLTexture | null = null
@@ -135,6 +138,8 @@ export class AfterimageRenderer {
   private bgKey = ''
   private maskKey = ''
   private bgActive: WebGLTexture | null = null
+  private personReady = false // 人物マスクが載っているか
+  private personVersion = 0
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas
@@ -202,14 +207,16 @@ export class AfterimageRenderer {
     const gl = this.gl
     for (const t of [
       this.frames, this.masks, this.bgEst, this.bgImg, this.med, this.tmpA, this.tmpB,
+      this.tmpC, this.tmpD, this.personArr,
       this.env, this.roi, this.canvasTex, this.glowTex, this.glowB, this.glowC,
     ]) {
       if (t) gl.deleteTexture(t)
     }
     this.frames = this.masks = this.bgEst = this.bgImg = this.med = null
-    this.tmpA = this.tmpB = this.env = this.roi = null
+    this.tmpA = this.tmpB = this.tmpC = this.tmpD = this.personArr = this.env = this.roi = null
     this.canvasTex = this.glowTex = this.glowB = this.glowC = null
     this.bgActive = null
+    this.personReady = false
   }
 
   /** フレーム（すべて w×h に揃えた ImageBitmap）を GPU に載せる。bitmap は呼び出し側で閉じてよい。 */
@@ -233,6 +240,9 @@ export class AfterimageRenderer {
     this.med = this.tex2D(gl.RGBA8)
     this.tmpA = this.tex2D(gl.R8)
     this.tmpB = this.tex2D(gl.R8)
+    this.tmpC = this.tex2D(gl.R8)
+    this.tmpD = this.tex2D(gl.R8)
+    this.personArr = this.texArray(gl.R8, bitmaps.length)
     this.env = this.tex2D(gl.R8)
     this.roi = this.tex2D(gl.R8)
     this.canvasTex = this.tex2D(gl.RGBA8)
@@ -244,6 +254,46 @@ export class AfterimageRenderer {
     this.bgKey = ''
     this.maskKey = ''
     if (this.bgImage) this.uploadBgImage()
+  }
+
+  /**
+   * layer 番目のフレームを CPU に読み出す（人物の検出に渡すため）。
+   * テクスチャの 0 行目 = 画像の上端なので、反転はいらない。
+   */
+  readFrame(layer: number): ImageData {
+    const gl = this.gl
+    if (!this.frames) throw new Error('No frames are loaded.')
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo)
+    gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.frames, 0, layer)
+    const data = new Uint8ClampedArray(this.w * this.h * 4)
+    gl.readPixels(0, 0, this.w, this.h, gl.RGBA, gl.UNSIGNED_BYTE, data)
+    return new ImageData(data, this.w, this.h)
+  }
+
+  /**
+   * 人物マスク（フレームごとの 0..255 の信頼度、w×h）を載せる。null で解除。
+   * 載るまでは、detection が person / hybrid でも差分で表示する。
+   */
+  setPersonMasks(masks: Uint8Array[] | null): void {
+    const gl = this.gl
+    if (!masks || !this.personArr) {
+      this.personReady = false
+      this.maskKey = ''
+      return
+    }
+    if (masks.length !== this.count) {
+      throw new Error(`Expected ${this.count} person masks, got ${masks.length}.`)
+    }
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.personArr)
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1) // R8 は幅が 4 の倍数でない場合がある
+    masks.forEach((m, i) => {
+      if (m.length !== this.w * this.h) throw new Error('A person mask has the wrong size.')
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, this.w, this.h, 1, gl.RED, gl.UNSIGNED_BYTE, m)
+    })
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4)
+    this.personReady = true
+    this.personVersion++
+    this.maskKey = ''
   }
 
   /** 背景画像（被写体のいない画像）を設定する。null で解除。 */
@@ -339,12 +389,15 @@ export class AfterimageRenderer {
     }
   }
 
-  private computeMasks(used: number[], p: Params): void {
+  /** mode: 0 = 差分のみ、1 = 人物のみ、2 = 両方（大きいほう）。 */
+  private computeMasks(used: number[], p: Params, mode: 0 | 1 | 2): void {
     const gl = this.gl
-    const { frames, masks, tmpA, tmpB, env, roi, med, bgActive } = this
-    if (!frames || !masks || !tmpA || !tmpB || !env || !roi || !med || !bgActive) return
+    const { frames, masks, tmpA, tmpB, tmpC, tmpD, personArr, env, roi, med, bgActive } = this
+    if (!frames || !masks || !tmpA || !tmpB || !tmpC || !tmpD || !personArr || !env || !roi || !med || !bgActive) {
+      return
+    }
     const thr = p.threshold / 255
-    const useRoi = p.limitToMotion > 0
+    const useRoi = p.limitToMotion > 0 && mode !== 1 // 人物のみのときは差分を使わない
 
     // 動いた範囲 (roi)
     if (useRoi) {
@@ -379,28 +432,39 @@ export class AfterimageRenderer {
 
     // フレームごとのマスク
     for (const layer of used) {
-      this.target(tmpA)
-      this.pMaskRaw.use().i1('uFrames', 0).i1('uBg', 1).i1('uLayer', layer)
-        .f1('uThr', thr).f1('uSoft', p.softness / 255)
-      this.bind(0, gl.TEXTURE_2D_ARRAY, frames)
-      this.bind(1, gl.TEXTURE_2D, bgActive)
-      this.draw()
+      // 差分マスク（人物のみのときは作らない）。結果は tmpB
+      if (mode !== 1) {
+        this.target(tmpA)
+        this.pMaskRaw.use().i1('uFrames', 0).i1('uBg', 1).i1('uLayer', layer)
+          .f1('uThr', thr).f1('uSoft', p.softness / 255)
+        this.bind(0, gl.TEXTURE_2D_ARRAY, frames)
+        this.bind(1, gl.TEXTURE_2D, bgActive)
+        this.draw()
 
-      this.target(tmpB)
-      this.pMedian3.use().i1('uTex', 0).i2('uSize', this.w, this.h)
-      this.bind(0, gl.TEXTURE_2D, tmpA)
-      this.draw()
+        this.target(tmpB)
+        this.pMedian3.use().i1('uTex', 0).i2('uSize', this.w, this.h)
+        this.bind(0, gl.TEXTURE_2D, tmpA)
+        this.draw()
 
-      let result = tmpB
-      if (p.maskBlur > 0) {
-        this.blur(tmpB, tmpA, tmpB, p.maskBlur)
-        result = tmpB
+        if (p.maskBlur > 0) this.blur(tmpB, tmpA, tmpB, p.maskBlur)
       }
 
+      // 人物マスク（差分のみのときは作らない）。MediaPipe の信頼度を写してぼかす。結果は tmpC
+      if (mode !== 0) {
+        this.target(tmpC)
+        this.pCopyLayer.use().i1('uArr', 0).i1('uLayer', layer)
+        this.bind(0, gl.TEXTURE_2D_ARRAY, personArr)
+        this.draw()
+        if (p.maskBlur > 0) this.blur(tmpC, tmpD, tmpC, p.maskBlur)
+      }
+
+      // 仕上げ: モードに応じて選ぶ / 合わせる。使わないほうは、ダミーのテクスチャを結んでおく
       this.target(masks, layer)
-      this.pMaskFinal.use().i1('uTex', 0).i1('uRoi', 1).i1('uUseRoi', useRoi ? 1 : 0)
-      this.bind(0, gl.TEXTURE_2D, result)
+      this.pMaskFinal.use().i1('uTex', 0).i1('uRoi', 1).i1('uPerson', 2)
+        .i1('uUseRoi', useRoi ? 1 : 0).i1('uMode', mode).f1('uPThr', p.personThreshold)
+      this.bind(0, gl.TEXTURE_2D, mode === 1 ? tmpA : tmpB)
       this.bind(1, gl.TEXTURE_2D, roi)
+      this.bind(2, gl.TEXTURE_2D, mode === 0 ? tmpA : tmpC)
       this.draw()
     }
   }
@@ -486,9 +550,15 @@ export class AfterimageRenderer {
       this.bgKey = bgKey
       this.maskKey = ''
     }
-    const maskKey = JSON.stringify([bgKey, p.threshold, p.softness, p.maskBlur, p.limitToMotion])
+    // 人物マスクがまだ載っていない間は、person / hybrid でも差分で表示する
+    const wantPerson = p.detection === 'person' || p.detection === 'hybrid'
+    const mode: 0 | 1 | 2 = !wantPerson || !this.personReady ? 0 : p.detection === 'person' ? 1 : 2
+    const maskKey = JSON.stringify([
+      bgKey, p.threshold, p.softness, p.maskBlur, p.limitToMotion,
+      mode, mode === 0 ? 0 : this.personVersion, mode === 0 ? 0 : p.personThreshold,
+    ])
     if (maskKey !== this.maskKey) {
-      this.computeMasks(used, p)
+      this.computeMasks(used, p, mode)
       this.maskKey = maskKey
     }
     this.render(p, used.length, every)

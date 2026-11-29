@@ -166,14 +166,23 @@ void main() {
 
 /** マスクの仕上げ: 動いた範囲 (roi) を掛けて、マスク配列の 1 層に書く。 */
 export const FRAG_MASK_FINAL = HEAD + `
-uniform sampler2D uTex;
+uniform sampler2D uTex;      // 差分マスク（ぼかし済み）
 uniform sampler2D uRoi;
+uniform sampler2D uPerson;   // 人物マスク = MediaPipe の信頼度（ぼかし済み）
 uniform int uUseRoi;
+uniform int uMode;           // 0: 差分のみ / 1: 人物のみ / 2: 両方（大きいほう）
+uniform float uPThr;         // 人物の信頼度のしきい値
 out vec4 o;
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
-  float m = texelFetch(uTex, p, 0).r;
-  if (uUseRoi == 1) m *= clamp(texelFetch(uRoi, p, 0).r * 6.0, 0.0, 1.0);
+  float d = 0.0;
+  if (uMode != 1) {
+    d = texelFetch(uTex, p, 0).r;
+    if (uUseRoi == 1) d *= clamp(texelFetch(uRoi, p, 0).r * 6.0, 0.0, 1.0);
+  }
+  float pm = 0.0;
+  if (uMode != 0) pm = smoothstep(uPThr - 0.15, uPThr + 0.15, texelFetch(uPerson, p, 0).r);
+  float m = uMode == 0 ? d : (uMode == 1 ? pm : max(d, pm));
   o = vec4(m, 0.0, 0.0, 1.0);
 }
 `
