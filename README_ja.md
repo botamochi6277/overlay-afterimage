@@ -106,3 +106,18 @@ npm run preview  # dist/ を配信
 ## GitHub Pages への公開
 
 `vite.config.ts` は `base: './'` なので、`https://<ユーザー名>.github.io/<リポジトリ名>/` のようなサブパスでも動きます。`.github/workflows/pages.yml` のワークフローが、`main` への push のたびに `dist/` をビルドして公開します。最初に一度、**Settings → Pages → Source: GitHub Actions** を有効にしてください。
+
+## ライセンス
+
+Copyright 2026 botamochi6277。[Apache License, Version 2.0](LICENSE) で公開します。
+
+ビルドに含まれるサードパーティのソフトウェアは次のとおりです。
+
+| パッケージ | ライセンス |
+| --- | --- |
+| React、MUI（Material UI）、Emotion | MIT |
+| [gifenc](https://github.com/mattdesl/gifenc) | MIT |
+| [MediaPipe Tasks Vision](https://mediapipe.dev)（JavaScript と WebAssembly のランタイム） | Apache-2.0 |
+| [mediabunny](https://github.com/Vanilagy/mediabunny)（無改変。ソースは、このリンク先で入手できます） | MPL-2.0 |
+
+MediaPipe のモデルファイル（`.tflite`）は、このリポジトリに含まれません。人物検出を初めて使うときに、Google の配信元から、モデルに付いた条件のもとでダウンロードされます。

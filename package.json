@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "description": "Trans-AM style motion afterimage effect that runs entirely in your browser (WebGL2).",
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

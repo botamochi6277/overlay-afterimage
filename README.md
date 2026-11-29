@@ -106,3 +106,18 @@ npm run preview  # serve dist/
 ## Deploy to GitHub Pages
 
 `vite.config.ts` uses `base: './'`, so the build works under a sub-path such as `https://<user>.github.io/<repo>/`. The workflow in `.github/workflows/pages.yml` builds and deploys `dist/` on every push to `main`. Enable it once under **Settings → Pages → Source: GitHub Actions**.
+
+## License
+
+Copyright 2026 botamochi6277. Licensed under the [Apache License, Version 2.0](LICENSE).
+
+Third-party software that is bundled into the build:
+
+| Package | License |
+| --- | --- |
+| React, MUI (Material UI), Emotion | MIT |
+| [gifenc](https://github.com/mattdesl/gifenc) | MIT |
+| [MediaPipe Tasks Vision](https://mediapipe.dev) (JavaScript and WebAssembly runtime) | Apache-2.0 |
+| [mediabunny](https://github.com/Vanilagy/mediabunny) (unmodified; its source is available at that link) | MPL-2.0 |
+
+The MediaPipe model files (`.tflite`) are not part of this repository. They are downloaded from Google's storage the first time you use person detection, under the terms given with the models.
