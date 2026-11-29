@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
-import { Alert, Box, Button, Chip, LinearProgress, Stack, Typography } from '@mui/material'
+import { Alert, Backdrop, Box, Button, Chip, LinearProgress, Paper, Stack, Typography } from '@mui/material'
 import { Controls } from './components/Controls'
+import { PlayerBar } from './components/PlayerBar'
 import { ExportSection } from './components/ExportSection'
 import type { ExportProgress } from './components/ExportSection'
 import { AfterimageRenderer } from './gl/renderer'
@@ -57,6 +58,10 @@ export default function App() {
   const [dragging, setDragging] = useState(false)
   const [exporting, setExporting] = useState<ExportProgress | null>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const [playing, setPlaying] = useState(false)
+  const [loop, setLoop] = useState(true)
+  const [fps, setFps] = useState(30)
+  const frameRef = useRef(0) // 再生開始時に、いま表示しているフレームを読むための控え
 
   const patch = useCallback((p: Partial<Params>) => setParams((cur) => ({ ...cur, ...p })), [])
 
@@ -97,6 +102,7 @@ export default function App() {
       renderer.setFrames(res.bitmaps, res.width, res.height)
       res.bitmaps.forEach((b) => b.close())
       setInfo({ frames: res.bitmaps.length, width: res.width, height: res.height, thinned: res.thinned })
+      setPlaying(false)
       setStatus({ kind: 'idle' })
     } catch (e) {
       if (seq === loadSeq.current) setStatus({ kind: 'error', message: errorMessage(e) })
@@ -193,6 +199,7 @@ export default function App() {
   }, [info, params])
 
   const onExport = useCallback(async (format: ExportFormat, fps: number, gifWidth: number) => {
+    setPlaying(false) // 書き出しは canvas を使うので、再生は止める
     const blob = await runExport(format, fps, gifWidth)
     if (blob) downloadBlob(blob, `afterimage.${format}`)
   }, [runExport])
@@ -229,6 +236,56 @@ export default function App() {
   }
 
   const usedCount = info ? Math.floor((info.frames - 1) / Math.max(1, Math.round(params.every))) + 1 : 0
+  const loading = status.kind === 'loading' ? status : null
+  // 表示中のフレーム番号（大きい値は最後に丸める）
+  const currentFrame = Math.min(params.frame, Math.max(0, usedCount - 1))
+
+  useEffect(() => {
+    frameRef.current = currentFrame
+  }, [currentFrame])
+
+  // 再生: 経過時間から進めるフレーム数を決める（描画が遅れても再生速度は保つ）
+  useEffect(() => {
+    if (!playing || usedCount < 2 || exporting) return
+    const max = usedCount - 1
+    let pos = frameRef.current
+    let last = performance.now()
+    let acc = 0
+    let raf = 0
+    const tick = (now: number) => {
+      acc += (now - last) / 1000
+      last = now
+      const step = Math.floor(acc * fps)
+      if (step >= 1) {
+        acc -= step / fps
+        pos += step
+        if (pos > max) {
+          if (loop) {
+            pos %= max + 1
+          } else {
+            patch({ frame: max })
+            setPlaying(false)
+            return
+          }
+        }
+        patch({ frame: pos })
+      }
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [playing, usedCount, exporting, loop, fps, patch])
+
+  const togglePlay = () => {
+    // 最後のフレームで再生を押したら、先頭のフレームを表示して先頭から再生し直す（動画プレイヤーと同じ）
+    if (!playing && currentFrame >= usedCount - 1) patch({ frame: 0 })
+    setPlaying((p) => !p)
+  }
+
+  const onSeek = (frame: number) => {
+    setPlaying(false)
+    patch({ frame })
+  }
 
   return (
     <Box
@@ -237,29 +294,62 @@ export default function App() {
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => void onDrop(e)}
     >
-      <Box
-        sx={{
-          flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
-          p: 2, bgcolor: '#0b0b0d', position: 'relative',
-        }}
+      {/* 読み込み中は、画面中央に大きく進捗を出す */}
+      <Backdrop
+        open={loading !== null}
+        sx={{ zIndex: (theme) => theme.zIndex.modal + 1, bgcolor: 'rgba(0, 0, 0, 0.65)' }}
       >
-        <canvas
-          ref={canvasRef}
-          style={{ maxWidth: '100%', maxHeight: '100%', display: info ? 'block' : 'none' }}
-        />
-        {!info && (
-          <Typography color="text.secondary" align="center">
-            Drop a folder of consecutive frames here,<br />or use the buttons on the right.
-          </Typography>
+        {loading && (
+          <Paper elevation={8} sx={{ p: 3, width: 'min(420px, 80vw)' }}>
+            <Typography variant="h6" gutterBottom>Loading frames…</Typography>
+            <LinearProgress
+              variant="determinate"
+              value={(loading.done / Math.max(1, loading.total)) * 100}
+              sx={{ height: 10, borderRadius: 5 }}
+            />
+            <Typography variant="body1" sx={{ mt: 1.5, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
+              {loading.done} / {loading.total}
+            </Typography>
+          </Paper>
         )}
-        {dragging && (
-          <Box
-            sx={{
-              position: 'absolute', inset: 8, border: '2px dashed', borderColor: 'primary.main',
-              borderRadius: 2, pointerEvents: 'none', bgcolor: 'rgba(100,150,255,0.08)',
-            }}
+      </Backdrop>
+
+      <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', bgcolor: '#0b0b0d' }}>
+        <Box
+          sx={{
+            flex: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+            p: 2, position: 'relative',
+          }}
+        >
+          <canvas
+            ref={canvasRef}
+            style={{ maxWidth: '100%', maxHeight: '100%', display: info ? 'block' : 'none' }}
           />
-        )}
+          {!info && (
+            <Typography color="text.secondary" align="center">
+              Drop a folder of consecutive frames here,<br />or use the buttons on the right.
+            </Typography>
+          )}
+          {dragging && (
+            <Box
+              sx={{
+                position: 'absolute', inset: 8, border: '2px dashed', borderColor: 'primary.main',
+                borderRadius: 2, pointerEvents: 'none', bgcolor: 'rgba(100,150,255,0.08)',
+              }}
+            />
+          )}
+        </Box>
+        <PlayerBar
+          frame={currentFrame}
+          count={usedCount}
+          fps={fps}
+          playing={playing}
+          loop={loop}
+          disabled={!info || exporting !== null}
+          onTogglePlay={togglePlay}
+          onSeek={onSeek}
+          onToggleLoop={() => setLoop((l) => !l)}
+        />
       </Box>
 
       <Box sx={{ width: 360, flexShrink: 0, overflowY: 'auto', p: 2, borderLeft: 1, borderColor: 'divider' }}>
@@ -291,12 +381,6 @@ export default function App() {
             </Button>
           </Stack>
 
-          {status.kind === 'loading' && (
-            <Box>
-              <Typography variant="caption">Loading {status.done} / {status.total}</Typography>
-              <LinearProgress variant="determinate" value={(status.done / status.total) * 100} />
-            </Box>
-          )}
           {status.kind === 'error' && <Alert severity="error">{status.message}</Alert>}
           {info && (
             <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
@@ -307,12 +391,14 @@ export default function App() {
           )}
 
           <Box sx={{ pointerEvents: exporting ? 'none' : 'auto', opacity: exporting ? 0.5 : 1 }}>
-            <Controls params={params} onChange={patch} usedCount={usedCount} hasBackgroundImage={hasBg} />
+            <Controls params={params} onChange={patch} hasBackgroundImage={hasBg} />
           </Box>
 
           <ExportSection
             frameCount={usedCount}
             frameWidth={info?.width ?? 0}
+            fps={fps}
+            onFps={setFps}
             progress={exporting}
             onExport={(f, fps, w) => void onExport(f, fps, w)}
             onCancel={() => abortRef.current?.abort()}

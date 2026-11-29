@@ -13,7 +13,7 @@ This is the web port of the Python scripts in `overlay_images` (`afterimage.py`,
 - Extract the moving subject by differencing against the background (soft threshold, 3×3 median, blur).
 - Optionally limit the subject to where motion happened, which removes false detections caused by a misaligned background image.
 - Draw fading, tinted afterimages with glow, an aura around the current subject, and a dimmed / tinted / vignetted background.
-- Scrub the preview frame, switch between two presets, and save the preview as a PNG.
+- Play the preview with a play / pause button and a seek bar under it (with an optional loop), switch between two presets, and save the preview as a PNG.
 - Export the whole animation as an MP4 (H.264) or a GIF.
 
 Not yet implemented (planned): video file input, transparent (alpha) frame input.
@@ -31,7 +31,7 @@ Open the printed URL (usually http://localhost:5173/). A browser with WebGL2 is 
 
 1. Drop a folder of frames (or use **Frames…** / **Folder…**). At least 2 frames, sorted by name (`img2` comes before `img10`).
 2. Optionally load a **Background image…** (a shot of the scene without the subject) and pick **Image** under Background.
-3. Press the **Blue, dark background** preset to see the full effect, then adjust the sliders.
+3. Press the **Blue, dark background** preset to see the full effect, then adjust the sliders. Use the play button and the seek bar under the preview to move through the frames; the playback speed is the **Frame rate** from the export section.
 4. **Save PNG** writes the current preview.
 5. Under **Export animation**, choose MP4 or GIF, set the frame rate (and the width for GIF) and press **Export**. Every frame is rendered with the current settings and the file is downloaded when it is done. You can cancel while it runs.
 

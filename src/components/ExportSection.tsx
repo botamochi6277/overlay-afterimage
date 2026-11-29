@@ -14,15 +14,19 @@ interface Props {
   frameCount: number
   /** 処理解像度の幅（GIF の幅の上限）。 */
   frameWidth: number
+  /** フレームレート。プレビューの再生と書き出しで共通。 */
+  fps: number
+  onFps: (fps: number) => void
   /** null なら書き出していない。 */
   progress: ExportProgress | null
   onExport: (format: ExportFormat, fps: number, gifWidth: number) => void
   onCancel: () => void
 }
 
-export function ExportSection({ frameCount, frameWidth, progress, onExport, onCancel }: Props) {
+export function ExportSection({
+  frameCount, frameWidth, fps, onFps, progress, onExport, onCancel,
+}: Props) {
   const [format, setFormat] = useState<ExportFormat>('mp4')
-  const [fps, setFps] = useState(30)
   const [gifWidth, setGifWidth] = useState(640)
   const exporting = progress !== null
   const seconds = frameCount / fps
@@ -36,8 +40,8 @@ export function ExportSection({ frameCount, frameWidth, progress, onExport, onCa
         <ToggleButton value="mp4">MP4</ToggleButton>
         <ToggleButton value="gif">GIF</ToggleButton>
       </ToggleButtonGroup>
-      <ParamSlider label="Frame rate (fps)" value={fps} min={1} max={60} disabled={exporting}
-        onChange={setFps} />
+      <ParamSlider label="Frame rate (fps, also for preview playback)" value={fps} min={1} max={60}
+        disabled={exporting} onChange={onFps} />
       {format === 'gif' && (
         <ParamSlider label="GIF width (px)" value={Math.min(gifWidth, frameWidth)} min={160}
           max={Math.max(160, frameWidth)} step={16} disabled={exporting} onChange={setGifWidth} />

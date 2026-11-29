@@ -9,8 +9,6 @@ import { ParamSlider } from './ParamSlider'
 interface Props {
   params: Params
   onChange: (patch: Partial<Params>) => void
-  /** every 適用後の、使うフレーム数。0 ならまだ読み込んでいない。 */
-  usedCount: number
   hasBackgroundImage: boolean
 }
 
@@ -24,11 +22,9 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-export function Controls({ params, onChange, usedCount, hasBackgroundImage }: Props) {
+export function Controls({ params, onChange, hasBackgroundImage }: Props) {
   const num = (key: keyof Params) => (v: number) => onChange({ [key]: v } as Partial<Params>)
   const str = (key: keyof Params) => (v: string) => onChange({ [key]: v } as Partial<Params>)
-  const maxFrame = Math.max(0, usedCount - 1)
-  const frame = Math.min(params.frame, maxFrame)
 
   return (
     <Stack spacing={2}>
@@ -41,8 +37,6 @@ export function Controls({ params, onChange, usedCount, hasBackgroundImage }: Pr
       </Stack>
 
       <Section title="Frames">
-        <ParamSlider label="Preview frame" value={frame} min={0} max={maxFrame}
-          disabled={usedCount === 0} onChange={num('frame')} />
         <ParamSlider label="Use every Nth frame" value={params.every} min={1} max={10}
           onChange={num('every')} />
         <ParamSlider label="Max width (px, processing resolution)" value={params.maxWidth}
