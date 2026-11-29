@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
-import { Alert, Backdrop, Box, Button, Chip, LinearProgress, Paper, Stack, Typography } from '@mui/material'
+import { Alert, Backdrop, Box, Button, Chip, LinearProgress, Link, Paper, Stack, Typography } from '@mui/material'
 import { Controls } from './components/Controls'
 import { PlayerBar } from './components/PlayerBar'
 import { ExportSection } from './components/ExportSection'
@@ -56,6 +56,8 @@ interface Info {
 function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
+
+const REPO_URL = 'https://github.com/botamochi6277/overlay-afterimage'
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -475,7 +477,12 @@ export default function App() {
 
       <Box sx={{ width: 360, flexShrink: 0, overflowY: 'auto', p: 2, borderLeft: 1, borderColor: 'divider' }}>
         <Stack spacing={2}>
-          <Typography variant="h6">overlay-afterimage</Typography>
+          <Stack direction="row" sx={{ alignItems: 'baseline', justifyContent: 'space-between' }}>
+            <Typography variant="h6">overlay-afterimage</Typography>
+            <Link href={REPO_URL} target="_blank" rel="noopener noreferrer" variant="body2">
+              GitHub
+            </Link>
+          </Stack>
 
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
             <Button component="label" size="small" variant="contained" disabled={exporting !== null}>
