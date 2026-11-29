@@ -40,8 +40,10 @@ export async function decodeFrames(
 
   const first = await createImageBitmap(picked[0])
   const scale = Math.min(1, maxWidth / first.width)
-  const width = Math.max(2, Math.round(first.width * scale))
-  const height = Math.max(2, Math.round(first.height * scale))
+  // H.264 (mp4) は幅・高さが偶数でないと符号化できないので、偶数に揃える
+  const even = (v: number) => Math.max(2, 2 * Math.round(v / 2))
+  const width = even(first.width * scale)
+  const height = even(first.height * scale)
   first.close()
 
   const bitmaps: ImageBitmap[] = []

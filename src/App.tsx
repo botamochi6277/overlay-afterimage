@@ -2,8 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
 import { Alert, Box, Button, Chip, LinearProgress, Stack, Typography } from '@mui/material'
 import { Controls } from './components/Controls'
+import { ExportSection } from './components/ExportSection'
+import type { ExportProgress } from './components/ExportSection'
 import { AfterimageRenderer } from './gl/renderer'
+import { downloadBlob } from './lib/download'
 import { filesFromDataTransfer } from './lib/dropFiles'
+import type { ExportFormat, FrameSource } from './lib/exporter'
 import { decodeFrames, isImageFile, sortByName } from './lib/frames'
 import { DEFAULT_PARAMS } from './lib/params'
 import type { Params } from './lib/params'
@@ -17,6 +21,8 @@ declare global {
       setBackground: (file: File | null) => Promise<void>
       /** パラメータを一時的に変えて同期的に描画し、GPU 完了までの ms を返す。 */
       bench: (patch: Partial<Params>) => number
+      /** アニメーションを書き出して Blob を返す（ダウンロードはしない）。 */
+      exportTest: (format: ExportFormat, fps?: number, gifWidth?: number) => Promise<Blob | null>
     }
   }
 }
@@ -49,6 +55,8 @@ export default function App() {
   const [hasBg, setHasBg] = useState(false)
   const [bgTick, setBgTick] = useState(0)
   const [dragging, setDragging] = useState(false)
+  const [exporting, setExporting] = useState<ExportProgress | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
 
   const patch = useCallback((p: Partial<Params>) => setParams((cur) => ({ ...cur, ...p })), [])
 
@@ -96,9 +104,10 @@ export default function App() {
   }, [])
 
   const onFiles = useCallback((files: File[]) => {
+    if (exporting) return // 書き出し中はフレームを差し替えない
     filesRef.current = files
     void load(files, params.maxWidth)
-  }, [load, params.maxWidth])
+  }, [load, params.maxWidth, exporting])
 
   // 処理解像度を変えたら、保持しているファイルを読み直す
   useEffect(() => {
@@ -110,7 +119,8 @@ export default function App() {
   // パラメータが変わったら再描画（1 フレームにまとめる）
   useEffect(() => {
     const renderer = rendererRef.current
-    if (!renderer || !info) return
+    // 書き出し中は書き出し側が canvas を使うので、プレビューは描かない（終わったら再描画される）
+    if (!renderer || !info || exporting) return
     const id = requestAnimationFrame(() => {
       try {
         renderer.update(params)
@@ -119,7 +129,7 @@ export default function App() {
       }
     })
     return () => cancelAnimationFrame(id)
-  }, [params, info, bgTick])
+  }, [params, info, bgTick, exporting])
 
   const onBackgroundFile = useCallback(async (file: File | null) => {
     const renderer = rendererRef.current
@@ -143,14 +153,49 @@ export default function App() {
   const save = useCallback(async () => {
     const renderer = rendererRef.current
     if (!renderer) return
-    const blob = await renderer.toBlob()
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = 'afterimage.png'
-    a.click()
-    URL.revokeObjectURL(url)
+    downloadBlob(await renderer.toBlob(), 'afterimage.png')
   }, [])
+
+  /** 使うフレームすべてを描いてアニメーションにする。失敗・中止なら null。 */
+  const runExport = useCallback(async (
+    format: ExportFormat, fps: number, gifWidth: number,
+  ): Promise<Blob | null> => {
+    const renderer = rendererRef.current
+    if (!renderer || !info) return null
+    const abort = new AbortController()
+    abortRef.current = abort
+    const count = renderer.usedCount(params.every)
+    setStatus({ kind: 'idle' })
+    setExporting({ done: 0, total: count, phase: 'Preparing' })
+    const src: FrameSource = {
+      canvas: renderer.canvas,
+      count,
+      draw: (t) => renderer.update({ ...params, frame: t }),
+    }
+    const opt = {
+      fps,
+      gifWidth,
+      signal: abort.signal,
+      onProgress: (done: number, total: number, phase: string) => setExporting({ done, total, phase }),
+    }
+    try {
+      // エンコーダ (mediabunny / gifenc) は大きいので、書き出すときに初めて読み込む
+      const { exportGif, exportMp4 } = await import('./lib/exporter')
+      return format === 'gif' ? await exportGif(src, opt) : await exportMp4(src, opt)
+    } catch (e) {
+      const cancelled = e instanceof Error && e.name === 'ExportCancelled'
+      if (!cancelled) setStatus({ kind: 'error', message: errorMessage(e) })
+      return null
+    } finally {
+      abortRef.current = null
+      setExporting(null)
+    }
+  }, [info, params])
+
+  const onExport = useCallback(async (format: ExportFormat, fps: number, gifWidth: number) => {
+    const blob = await runExport(format, fps, gifWidth)
+    if (blob) downloadBlob(blob, `afterimage.${format}`)
+  }, [runExport])
 
   // 開発時のみ: コンソールから操作するフック
   useEffect(() => {
@@ -170,11 +215,12 @@ export default function App() {
         renderer.sync()
         return performance.now() - t0
       },
+      exportTest: (format, fps = 30, gifWidth = 480) => runExport(format, fps, gifWidth),
     }
     return () => {
       delete window.__oa
     }
-  }, [load, patch, onBackgroundFile, params])
+  }, [load, patch, onBackgroundFile, params, runExport])
 
   const onDrop = async (e: DragEvent) => {
     e.preventDefault()
@@ -221,18 +267,18 @@ export default function App() {
           <Typography variant="h6">overlay-afterimage</Typography>
 
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-            <Button component="label" size="small" variant="contained">
+            <Button component="label" size="small" variant="contained" disabled={exporting !== null}>
               Frames…
               <input hidden type="file" multiple accept="image/*"
                 onChange={(e) => { onFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
             </Button>
-            <Button component="label" size="small" variant="contained">
+            <Button component="label" size="small" variant="contained" disabled={exporting !== null}>
               Folder…
               <input hidden type="file" multiple
                 ref={(el) => { el?.setAttribute('webkitdirectory', '') }}
                 onChange={(e) => { onFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
             </Button>
-            <Button component="label" size="small" variant="outlined">
+            <Button component="label" size="small" variant="outlined" disabled={exporting !== null}>
               Background image…
               <input hidden type="file" accept="image/*"
                 onChange={(e) => { void onBackgroundFile(e.target.files?.[0] ?? null); e.target.value = '' }} />
@@ -260,7 +306,17 @@ export default function App() {
             </Stack>
           )}
 
-          <Controls params={params} onChange={patch} usedCount={usedCount} hasBackgroundImage={hasBg} />
+          <Box sx={{ pointerEvents: exporting ? 'none' : 'auto', opacity: exporting ? 0.5 : 1 }}>
+            <Controls params={params} onChange={patch} usedCount={usedCount} hasBackgroundImage={hasBg} />
+          </Box>
+
+          <ExportSection
+            frameCount={usedCount}
+            frameWidth={info?.width ?? 0}
+            progress={exporting}
+            onExport={(f, fps, w) => void onExport(f, fps, w)}
+            onCancel={() => abortRef.current?.abort()}
+          />
         </Stack>
       </Box>
     </Box>

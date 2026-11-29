@@ -14,8 +14,9 @@ This is the web port of the Python scripts in `overlay_images` (`afterimage.py`,
 - Optionally limit the subject to where motion happened, which removes false detections caused by a misaligned background image.
 - Draw fading, tinted afterimages with glow, an aura around the current subject, and a dimmed / tinted / vignetted background.
 - Scrub the preview frame, switch between two presets, and save the preview as a PNG.
+- Export the whole animation as an MP4 (H.264) or a GIF.
 
-Not yet implemented (planned): GIF / mp4 export, video file input, transparent (alpha) frame input.
+Not yet implemented (planned): video file input, transparent (alpha) frame input.
 
 ## Quick start
 
@@ -32,6 +33,7 @@ Open the printed URL (usually http://localhost:5173/). A browser with WebGL2 is 
 2. Optionally load a **Background image…** (a shot of the scene without the subject) and pick **Image** under Background.
 3. Press the **Blue, dark background** preset to see the full effect, then adjust the sliders.
 4. **Save PNG** writes the current preview.
+5. Under **Export animation**, choose MP4 or GIF, set the frame rate (and the width for GIF) and press **Export**. Every frame is rendered with the current settings and the file is downloaded when it is done. You can cancel while it runs.
 
 ## Parameters
 
@@ -60,13 +62,23 @@ Frames are uploaded to one 2D array texture. Each update only recomputes the sta
 4. **Composite**: one shader draws the dimmed background and the afterimages oldest-first (opacity `mask × strength × (1 − (age−1)/trail)^fade`, tinted), and accumulates a glow source in a second render target.
 5. **Final pass**: the blurred glow and the blurred mask of the current frame (aura) are added, then the current subject is composited on top in its original colors.
 
-Measured on one machine with 47 frames at 1280×724: moving the preview frame, or changing color, glow or aura, takes about 25 ms. Changes that recompute the masks (threshold, background, Limit to motion) take about 0.6 s.
+**Export** renders each frame in turn on the same canvas:
+
+- **MP4**: each rendered frame is passed to the browser's WebCodecs encoder (through [mediabunny](https://mediabunny.dev/)) as H.264 and muxed into an MP4. The frame size must be even, so the processing resolution is rounded to even numbers.
+- **GIF**: [gifenc](https://github.com/mattdesl/gifenc) encodes the frames. One 256-color palette is built from up to 8 evenly spaced frames and used for the whole animation, which avoids the color flicker you get when every frame gets its own palette. GIF delays are in units of 10 ms, so the frame rate is rounded to that.
+
+Both encoders are loaded only when you export, so the first page load stays small.
+
+Measured on one machine with 47 frames at 1280×724: moving the preview frame, or changing color, glow or aura, takes about 25 ms. Changes that recompute the masks (threshold, background, Limit to motion) take about 0.6 s. Exporting all 47 frames took about 3 s for the MP4 (1280×724) and about 3 s for a 480 px wide GIF.
 
 ## Notes and limits
 
 - At most 120 frames are loaded; if there are more, they are thinned out evenly. Frames are kept in GPU memory (1280×720 × 4 bytes ≈ 3.7 MB each), so raise **Max width** with care.
 - All frames are resized to the size of the first frame.
 - With automatic background estimation, a subject that stays in roughly the same place blends into the background (same as the Python version). Build a person-free background image with `make_background.py` (`--percentile 92–96`) and load it.
+- MP4 export needs a browser with WebCodecs (recent Chrome or Edge; Safari and Firefox support varies). If it is not available, use GIF.
+- GIFs have only 256 colors and no dithering, so smooth dark gradients can show banding, and the files get large quickly. Lower the GIF width to shrink them.
+- Export dependencies: mediabunny (MPL-2.0) and gifenc (MIT).
 
 ## Development
 
@@ -78,7 +90,7 @@ npm run preview  # serve dist/
 ```
 
 - Source layout: `src/gl/` (shaders and the WebGL2 renderer), `src/lib/` (parameters, frame loading), `src/components/` (MUI controls), `src/App.tsx`.
-- In dev mode only, `window.__oa` exposes `load(files)`, `setParams(patch)`, `setBackground(file)` and `bench(patch)` for manual testing from the browser console.
+- In dev mode only, `window.__oa` exposes `load(files)`, `setParams(patch)`, `setBackground(file)`, `bench(patch)` and `exportTest(format, fps, gifWidth)` (returns the exported Blob without downloading it) for manual testing from the browser console.
 - Put local test frames in `public/samples/` (git-ignored).
 
 ## Deploy to GitHub Pages
