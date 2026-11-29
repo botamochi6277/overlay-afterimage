@@ -180,7 +180,8 @@ export default function App() {
     const renderer = rendererRef.current
     if (!renderer || !info || exporting || params.detection === 'difference') return
     const model = params.personModel
-    const key = `${info.id}:${model}`
+    const refine = params.personRefine
+    const key = `${info.id}:${model}:${refine ? 'refined' : 'plain'}`
     if (personKeyRef.current === key) return
     const token = { cancelled: false }
     segToken.current = token
@@ -200,7 +201,7 @@ export default function App() {
           const masks: Uint8Array[] = []
           for (let i = 0; i < frames; i++) {
             if (token.cancelled) return abandon()
-            masks.push(segmenter.segment(renderer.readFrame(i)))
+            masks.push(segmenter.segment(renderer.readFrame(i), refine ? 2 : 0))
             setStatus({ kind: 'loading', label, done: i + 1, total: frames })
             await new Promise<void>((resolve) => setTimeout(resolve, 0)) // 進捗を描画させる
           }
@@ -212,7 +213,9 @@ export default function App() {
             model, labels: segmenter.info.labels, maskCount: segmenter.info.maskCount,
             delegate: segmenter.info.delegate, frames, seconds: +seconds.toFixed(2),
           })
-          setSegNote(`Person masks · ${model} · ${seconds.toFixed(1)} s · ${segmenter.info.delegate}`)
+          setSegNote(
+            `Person masks · ${model}${refine ? ' · refined' : ''} · ${seconds.toFixed(1)} s · ${segmenter.info.delegate}`,
+          )
           setStatus({ kind: 'idle' })
           setBgTick((t) => t + 1)
         } finally {
@@ -228,7 +231,7 @@ export default function App() {
     return () => {
       token.cancelled = true // 条件が変わったら、進行中の検出を打ち切る
     }
-  }, [info, params.detection, params.personModel, exporting, patch])
+  }, [info, params.detection, params.personModel, params.personRefine, exporting, patch])
 
   // パラメータが変わったら再描画（1 フレームにまとめる）
   useEffect(() => {

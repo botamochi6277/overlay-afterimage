@@ -30,6 +30,8 @@ export interface Params {
   personModel: PersonModel
   /** 人物の信頼度がこの値を超えたら被写体とみなす（0〜1）。 */
   personThreshold: number
+  /** 見つけた人物の周りを正方形に切り出して、検出し直す（縁が細かくなり、誤検出が減る。時間は約 1.5 倍）。 */
+  personRefine: boolean
   threshold: number
   softness: number
   maskBlur: number
@@ -48,6 +50,10 @@ export interface Params {
   glowStrength: number
   aura: number
   auraRadius: number
+  /** 現在の被写体自身を「Color」に染める度合い（0 = 元の色）。輝度は残す。 */
+  subjectTint: number
+  /** 現在の被写体を「Color」で発光させる量。 */
+  subjectGlow: number
 }
 
 /** 「最後のフレーム」を表す十分大きい値。 */
@@ -68,6 +74,7 @@ export const DEFAULT_PARAMS: Params = {
   detection: 'difference',
   personModel: 'selfie',
   personThreshold: 0.5,
+  personRefine: true,
   threshold: 30,
   softness: 20,
   maskBlur: 1.5,
@@ -84,6 +91,8 @@ export const DEFAULT_PARAMS: Params = {
   glowStrength: 2,
   aura: 0.8,
   auraRadius: 8,
+  subjectTint: 0,
+  subjectGlow: 0,
 }
 
 // ---------------------------------------------------------------- プリセット ---
@@ -120,6 +129,7 @@ export const PRESET_GROUPS: PresetGroup[] = [
           color: '#ff3c14', tint: 0.8, strength: 0.85, fade: 1.5,
           trail: 8, trailStep: 1,
           glow: 10, glowStrength: 2, aura: 0.8, auraRadius: 8,
+          subjectTint: 0.7, subjectGlow: 0.15,
         },
       },
       {
@@ -129,6 +139,7 @@ export const PRESET_GROUPS: PresetGroup[] = [
           color: '#3aa0ff', tint: 0.9, strength: 0.85, fade: 1.5,
           trail: 6, trailStep: 3,
           glow: 10, glowStrength: 2, aura: 0.35, auraRadius: 8,
+          subjectTint: 0, subjectGlow: 0,
         },
       },
     ],

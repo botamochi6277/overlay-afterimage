@@ -1,4 +1,6 @@
-import { Button, Divider, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material'
+import {
+  Button, Divider, FormControlLabel, Stack, Switch, ToggleButton, ToggleButtonGroup, Typography,
+} from '@mui/material'
 import type { ReactNode } from 'react'
 import { MAX_TRAIL } from '../gl/renderer'
 import { PRESET_GROUPS } from '../lib/params'
@@ -92,6 +94,12 @@ export function Controls({ params, onChange, hasBackgroundImage }: Props) {
               <ToggleButton value="selfie">Selfie model</ToggleButton>
               <ToggleButton value="multiclass">Multiclass model</ToggleButton>
             </ToggleButtonGroup>
+            <FormControlLabel
+              label="Refine edges (detect again on a crop around the person)"
+              sx={{ m: 0 }}
+              control={<Switch size="small" checked={params.personRefine}
+                onChange={(_, v) => onChange({ personRefine: v })} />}
+            />
             <ParamSlider label="Person threshold" value={params.personThreshold} min={0.05} max={0.95}
               step={0.05} onChange={num('personThreshold')} />
           </>
@@ -129,6 +137,10 @@ export function Controls({ params, onChange, hasBackgroundImage }: Props) {
           onChange={num('aura')} />
         <ParamSlider label="Aura radius (px)" value={params.auraRadius} min={0} max={60}
           onChange={num('auraRadius')} />
+        <ParamSlider label="Subject tint (body color → Color)" value={params.subjectTint} min={0} max={1}
+          step={0.01} onChange={num('subjectTint')} />
+        <ParamSlider label="Subject glow" value={params.subjectGlow} min={0} max={0.6} step={0.01}
+          onChange={num('subjectGlow')} />
       </Section>
     </Stack>
   )
