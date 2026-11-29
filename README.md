@@ -1,32 +1,86 @@
-# React + TypeScript + Vite
+# overlay-afterimage
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+English | [日本語](README_ja.md)
 
-Currently, two official plugins are available:
+A browser app that adds a Trans-AM style (Gundam 00) motion afterimage to a sequence of frames. Everything runs on your machine in the browser — your images are never uploaded — and all image processing is done on the GPU with WebGL2 shaders, so the sliders update the preview interactively.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+This is the web port of the Python scripts in `overlay_images` (`afterimage.py`, `make_background.py`). The processing is the same, using classical image processing only (no machine-learning models).
 
-## React Compiler
+## Features (current milestone: still-image preview)
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- Load consecutive frames by drag & drop (files or a whole folder) or with the buttons.
+- Estimate the background from the frames (per-pixel percentile), or use your own background image.
+- Extract the moving subject by differencing against the background (soft threshold, 3×3 median, blur).
+- Optionally limit the subject to where motion happened, which removes false detections caused by a misaligned background image.
+- Draw fading, tinted afterimages with glow, an aura around the current subject, and a dimmed / tinted / vignetted background.
+- Scrub the preview frame, switch between two presets, and save the preview as a PNG.
 
-## Expanding the Oxlint configuration
+Not yet implemented (planned): GIF / mp4 export, video file input, transparent (alpha) frame input.
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+## Quick start
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+Requires Node.js 20.19 or newer (or 22.12 or newer), as required by Vite 8.
+
+```sh
+npm install
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Open the printed URL (usually http://localhost:5173/). A browser with WebGL2 is required; Chrome or Edge is recommended.
+
+1. Drop a folder of frames (or use **Frames…** / **Folder…**). At least 2 frames, sorted by name (`img2` comes before `img10`).
+2. Optionally load a **Background image…** (a shot of the scene without the subject) and pick **Image** under Background.
+3. Press the **Blue, dark background** preset to see the full effect, then adjust the sliders.
+4. **Save PNG** writes the current preview.
+
+## Parameters
+
+Most parameters map directly to the options of `afterimage.py`:
+
+| Section | Parameter | `afterimage.py` option |
+| --- | --- | --- |
+| Frames | Use every Nth frame | `--every` |
+| Frames | Max width | `--scale` (here you set the target width instead of a factor) |
+| Background | Estimate / Image, Percentile | `--background-image`, `make_background.py --percentile` |
+| Background | Dim, Dim tint, Vignette | `--dim`, `--dim-tint`, `--vignette` |
+| Subject mask | Threshold, Softness, Mask blur | `--threshold`, `--softness`, `--mask-blur` |
+| Subject mask | Limit to motion | `--limit-to-motion` |
+| Afterimage | Trail, Trail step, Color, Tint, Strength, Fade | `--trail`, `--trail-step`, `--color`, `--tint`, `--strength`, `--fade` |
+| Glow & aura | Glow radius / strength, Aura strength / radius | `--glow`, `--glow-strength`, `--aura`, `--aura-radius` |
+
+Pixel values (blur radii, **Limit to motion**) are in pixels of the processing resolution set by **Max width**, which is 1280 by default. The Python scripts count pixels of the full-size image, so a value tuned in the app at 1280 px wide corresponds to about double that value at 2688 px wide.
+
+## How it works
+
+Frames are uploaded to one 2D array texture. Each update only recomputes the stages that changed (background → masks → composite), all on the GPU:
+
+1. **Background**: a fragment shader sorts up to 32 evenly spaced frames per pixel and takes the chosen percentile. (Or the uploaded background image is used.)
+2. **Subject masks**: difference from the background → soft threshold → 3×3 median → Gaussian blur, written into a mask array texture, one layer per frame.
+3. **Motion area** (optional): per-frame binary differences against the frames' own median, cleaned with a 9×9 majority filter (box mean > 0.5), united over all frames with max-blending, blurred and amplified. Every mask is multiplied by it.
+4. **Composite**: one shader draws the dimmed background and the afterimages oldest-first (opacity `mask × strength × (1 − (age−1)/trail)^fade`, tinted), and accumulates a glow source in a second render target.
+5. **Final pass**: the blurred glow and the blurred mask of the current frame (aura) are added, then the current subject is composited on top in its original colors.
+
+Measured on one machine with 47 frames at 1280×724: moving the preview frame, or changing color, glow or aura, takes about 25 ms. Changes that recompute the masks (threshold, background, Limit to motion) take about 0.6 s.
+
+## Notes and limits
+
+- At most 120 frames are loaded; if there are more, they are thinned out evenly. Frames are kept in GPU memory (1280×720 × 4 bytes ≈ 3.7 MB each), so raise **Max width** with care.
+- All frames are resized to the size of the first frame.
+- With automatic background estimation, a subject that stays in roughly the same place blends into the background (same as the Python version). Build a person-free background image with `make_background.py` (`--percentile 92–96`) and load it.
+
+## Development
+
+```sh
+npm run dev      # dev server
+npm run build    # type-check and build to dist/
+npm run lint     # oxlint
+npm run preview  # serve dist/
+```
+
+- Source layout: `src/gl/` (shaders and the WebGL2 renderer), `src/lib/` (parameters, frame loading), `src/components/` (MUI controls), `src/App.tsx`.
+- In dev mode only, `window.__oa` exposes `load(files)`, `setParams(patch)`, `setBackground(file)` and `bench(patch)` for manual testing from the browser console.
+- Put local test frames in `public/samples/` (git-ignored).
+
+## Deploy to GitHub Pages
+
+`vite.config.ts` uses `base: './'`, so the build works under a sub-path such as `https://<user>.github.io/<repo>/`. The workflow in `.github/workflows/pages.yml` builds and deploys `dist/` on every push to `main`. Enable it once under **Settings → Pages → Source: GitHub Actions**.
