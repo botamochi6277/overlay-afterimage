@@ -264,6 +264,8 @@ uniform int uFlip;
 uniform float uGlowStrength;
 uniform float uAuraStrength;
 uniform vec3 uColor;
+uniform float uSubjectTint;
+uniform float uSubjectGlow;
 out vec4 o;
 void main() {
   int y = int(gl_FragCoord.y);
@@ -276,6 +278,10 @@ void main() {
 
   float m = texelFetch(uMasks, ivec3(p, uLayer), 0).r;
   vec3 f = texelFetch(uFrames, ivec3(p, uLayer), 0).rgb;
+  // 被写体自身の色: 明るさ（輝度）を残したまま uColor に寄せ、さらに発光分を足す
+  float l = dot(f, vec3(0.299, 0.587, 0.114));
+  vec3 tinted = uColor * (0.25 + 1.5 * l);
+  f = mix(f, tinted, uSubjectTint) + uColor * uSubjectGlow * (0.4 + l);
   c = c * (1.0 - m) + f * m;
   o = vec4(clamp(c, 0.0, 1.0), 1.0);
 }

@@ -519,6 +519,7 @@ export class AfterimageRenderer {
       .i1('uCanvas', 0).i1('uGlow', 1).i1('uAura', 2).i1('uFrames', 3).i1('uMasks', 4)
       .i2('uSize', this.w, this.h).i1('uLayer', layer).i1('uFlip', 1)
       .f1('uGlowStrength', p.glowStrength).f1('uAuraStrength', p.aura).f3('uColor', color)
+      .f1('uSubjectTint', p.subjectTint).f1('uSubjectGlow', p.subjectGlow)
     this.bind(0, gl.TEXTURE_2D, canvasTex)
     this.bind(1, gl.TEXTURE_2D, glowFinal)
     this.bind(2, gl.TEXTURE_2D, tmpA)

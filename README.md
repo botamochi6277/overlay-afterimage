@@ -52,6 +52,7 @@ Most parameters map directly to the options of `afterimage.py`:
 | Subject mask | Limit to motion | `--limit-to-motion` |
 | Afterimage | Trail, Trail step, Color, Tint, Strength, Fade | `--trail`, `--trail-step`, `--color`, `--tint`, `--strength`, `--fade` |
 | Glow & aura | Glow radius / strength, Aura strength / radius | `--glow`, `--glow-strength`, `--aura`, `--aura-radius` |
+| Glow & aura | Subject tint / glow | (web app only: turns the subject itself the Color and makes it glow, as the body does in Trans-AM; on in the Trans-AM red preset, 0 in Blue) |
 
 Pixel values (blur radii, **Limit to motion**) are in pixels of the processing resolution set by **Max width**, which is 1280 by default. The Python scripts count pixels of the full-size image, so a value tuned in the app at 1280 px wide corresponds to about double that value at 2688 px wide.
 
@@ -63,7 +64,7 @@ Frames are uploaded to one 2D array texture. Each update only recomputes the sta
 2. **Subject masks**: difference from the background → soft threshold → 3×3 median → Gaussian blur, written into a mask array texture, one layer per frame.
 3. **Motion area** (optional): per-frame binary differences against the frames' own median, cleaned with a 9×9 majority filter (box mean > 0.5), united over all frames with max-blending, blurred and amplified. Every mask is multiplied by it.
 4. **Composite**: one shader draws the dimmed background and the afterimages oldest-first (opacity `mask × strength × (1 − (age−1)/trail)^fade`, tinted), and accumulates a glow source in a second render target.
-5. **Final pass**: the blurred glow and the blurred mask of the current frame (aura) are added, then the current subject is composited on top in its original colors.
+5. **Final pass**: the blurred glow and the blurred mask of the current frame (aura) are added, then the current subject is composited on top. Its color is blended toward **Color** while keeping its brightness (`color × (0.25 + 1.5 × luma)`, mixed by **Subject tint**) and **Subject glow** adds emission, so the body itself turns red like the machine in Trans-AM; with both at 0 it keeps its original colors.
 
 **Person detection (experimental)** runs MediaPipe's Image Segmenter on every frame in the browser (GPU delegate, with a CPU fallback). The frames are read back from the GPU one by one, the model returns a person confidence mask, and the masks are uploaded into a second array texture. In the mask pass the confidence is blurred like the difference mask and passed through a soft threshold (`smoothstep(t - 0.15, t + 0.15, confidence)`), then the mask is chosen by the mode: *Difference* (only the difference mask), *Person* (only the person mask) or *Hybrid* (the larger of the two per pixel). Until the person masks are ready, the preview keeps using the difference mask. The masks are computed once per loaded frame set and model; changing the mode or the threshold afterwards is instant. Two models are offered: **Selfie** (person / background) and **Multiclass** (hair, skin, clothes, ...; the person is everything that is not background).
 
