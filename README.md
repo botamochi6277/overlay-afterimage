@@ -9,14 +9,15 @@ This is the web port of the Python scripts in `overlay_images` (`afterimage.py`,
 ## Features (current milestone: still-image preview)
 
 - Load consecutive frames by drag & drop (files or a whole folder) or with the buttons.
+- Load a video file directly (MP4, MOV, WebM, MKV): a dialog shows the first and last frame of the range you pick, and the frames are extracted in the browser at the frame rate you choose.
 - Estimate the background from the frames (per-pixel percentile), or use your own background image.
 - Extract the moving subject by differencing against the background (soft threshold, 3×3 median, blur).
 - Optionally limit the subject to where motion happened, which removes false detections caused by a misaligned background image.
 - Draw fading, tinted afterimages with glow, an aura around the current subject, and a dimmed / tinted / vignetted background.
-- Play the preview with a play / pause button and a seek bar under it (with an optional loop), switch between two presets, and save the preview as a PNG.
+- Play the preview with a play / pause button and a seek bar under it (with an optional loop), pick recommended settings (presets) for the afterimage and for the background, and save the preview as a PNG.
 - Export the whole animation as an MP4 (H.264) or a GIF.
 
-Not yet implemented (planned): video file input, transparent (alpha) frame input.
+Not yet implemented (planned): transparent (alpha) frame input.
 
 ## Quick start
 
@@ -29,9 +30,9 @@ npm run dev
 
 Open the printed URL (usually http://localhost:5173/). A browser with WebGL2 is required; Chrome or Edge is recommended.
 
-1. Drop a folder of frames (or use **Frames…** / **Folder…**). At least 2 frames, sorted by name (`img2` comes before `img10`).
+1. Drop a folder of frames (or use **Frames…** / **Folder…**). At least 2 frames, sorted by name (`img2` comes before `img10`). Or drop a video file (or use **Video…**): in the dialog, choose the range (the first and last frame are previewed) and the frames per second to extract, then press **Import**. Up to 120 frames can be loaded.
 2. Optionally load a **Background image…** (a shot of the scene without the subject) and pick **Image** under Background.
-3. Press the **Blue, dark background** preset to see the full effect, then adjust the sliders. Use the play button and the seek bar under the preview to move through the frames; the playback speed is the **Frame rate** from the export section.
+3. Under **Presets**, press **Blue** in *Afterimage & aura* and **Dark** in *Background* to see the full effect (Dark looks cleanest with a background image), then adjust the sliders. A preset is just a button that applies a set of recommended values once; each group only changes its own settings. Use the play button and the seek bar under the preview to move through the frames; the playback speed is the **Frame rate** from the export section.
 4. **Save PNG** writes the current preview.
 5. Under **Export animation**, choose MP4 or GIF, set the frame rate (and the width for GIF) and press **Export**. Every frame is rendered with the current settings and the file is downloaded when it is done. You can cancel while it runs.
 
@@ -62,6 +63,8 @@ Frames are uploaded to one 2D array texture. Each update only recomputes the sta
 4. **Composite**: one shader draws the dimmed background and the afterimages oldest-first (opacity `mask × strength × (1 − (age−1)/trail)^fade`, tinted), and accumulates a glow source in a second render target.
 5. **Final pass**: the blurred glow and the blurred mask of the current frame (aura) are added, then the current subject is composited on top in its original colors.
 
+**Video input** decodes the video with WebCodecs through mediabunny (the same library as the MP4 export). The timestamps `start + i / fps` are decoded in order, each frame is scaled to the processing resolution while decoding, and the rotation stored in the file (for example from a phone held upright) is applied. Unlike seeking a `<video>` element, the frames are exact and it also works when the tab is in the background. The extraction frame rate is also used as the playback and export frame rate. Changing **Max width** later re-extracts the frames from the same video.
+
 **Export** renders each frame in turn on the same canvas:
 
 - **MP4**: each rendered frame is passed to the browser's WebCodecs encoder (through [mediabunny](https://mediabunny.dev/)) as H.264 and muxed into an MP4. The frame size must be even, so the processing resolution is rounded to even numbers.
@@ -76,6 +79,7 @@ Measured on one machine with 47 frames at 1280×724: moving the preview frame, o
 - At most 120 frames are loaded; if there are more, they are thinned out evenly. Frames are kept in GPU memory (1280×720 × 4 bytes ≈ 3.7 MB each), so raise **Max width** with care.
 - All frames are resized to the size of the first frame.
 - With automatic background estimation, a subject that stays in roughly the same place blends into the background (same as the Python version). Build a person-free background image with `make_background.py` (`--percentile 92–96`) and load it.
+- Video input also needs WebCodecs, and the video's codec must be decodable by your browser. H.264 (AVC) works almost everywhere; H.265 (HEVC, the default of many phones) depends on the browser and the hardware. If it is not supported you get an error in the dialog: convert the video to H.264 first (for example `ffmpeg -i in.mov -c:v libx264 -pix_fmt yuv420p out.mp4`).
 - MP4 export needs a browser with WebCodecs (recent Chrome or Edge; Safari and Firefox support varies). If it is not available, use GIF.
 - GIFs have only 256 colors and no dithering, so smooth dark gradients can show banding, and the files get large quickly. Lower the GIF width to shrink them.
 - Export dependencies: mediabunny (MPL-2.0) and gifenc (MIT).
@@ -90,7 +94,7 @@ npm run preview  # serve dist/
 ```
 
 - Source layout: `src/gl/` (shaders and the WebGL2 renderer), `src/lib/` (parameters, frame loading), `src/components/` (MUI controls), `src/App.tsx`.
-- In dev mode only, `window.__oa` exposes `load(files)`, `setParams(patch)`, `setBackground(file)`, `bench(patch)` and `exportTest(format, fps, gifWidth)` (returns the exported Blob without downloading it) for manual testing from the browser console.
+- In dev mode only, `window.__oa` exposes `load(files)`, `loadVideo(file, start, end, fps)`, `setParams(patch)`, `setBackground(file)`, `bench(patch)` and `exportTest(format, fps, gifWidth)` (returns the exported Blob without downloading it) for manual testing from the browser console.
 - Put local test frames in `public/samples/` (git-ignored).
 
 ## Deploy to GitHub Pages

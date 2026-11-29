@@ -1,7 +1,7 @@
 import { Button, Divider, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material'
 import type { ReactNode } from 'react'
 import { MAX_TRAIL } from '../gl/renderer'
-import { PRESETS } from '../lib/params'
+import { PRESET_GROUPS } from '../lib/params'
 import type { Params } from '../lib/params'
 import { ColorField } from './ColorField'
 import { ParamSlider } from './ParamSlider'
@@ -28,11 +28,22 @@ export function Controls({ params, onChange, hasBackgroundImage }: Props) {
 
   return (
     <Stack spacing={2}>
-      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-        {PRESETS.map((p) => (
-          <Button key={p.label} size="small" variant="outlined" onClick={() => onChange(p.values)}>
-            {p.label}
-          </Button>
+      <Stack spacing={1.5}>
+        <Typography variant="subtitle2" color="primary">Presets (apply recommended settings)</Typography>
+        {PRESET_GROUPS.map((group) => (
+          <Stack key={group.id} spacing={0.5}>
+            <Typography variant="body2">{group.title}</Typography>
+            {/* プリセットは値をまとめて適用する操作なので、選択状態を持たない普通のボタンにする */}
+            <Stack direction="row" spacing={1}>
+              {group.presets.map((p) => (
+                <Button key={p.id} size="small" variant="outlined" sx={{ flex: 1 }}
+                  onClick={() => onChange(p.values)}>
+                  {p.label}
+                </Button>
+              ))}
+            </Stack>
+            <Typography variant="caption" color="text.secondary">{group.hint}</Typography>
+          </Stack>
         ))}
       </Stack>
 

@@ -10,14 +10,20 @@ import { downloadBlob } from './lib/download'
 import { filesFromDataTransfer } from './lib/dropFiles'
 import type { ExportFormat, FrameSource } from './lib/exporter'
 import { decodeFrames, isImageFile, sortByName } from './lib/frames'
+import type { DecodedFrames } from './lib/frames'
 import { DEFAULT_PARAMS } from './lib/params'
 import type { Params } from './lib/params'
+import { isVideoFile, openVideo } from './lib/video'
+import { VideoImportDialog } from './components/VideoImportDialog'
+import type { VideoImportSettings } from './components/VideoImportDialog'
 
 declare global {
   interface Window {
     /** 開発時のみ: ブラウザのコンソール / 自動テストから操作するためのフック。 */
     __oa?: {
       load: (files: File[]) => Promise<void>
+      /** 動画を読み込む（ダイアログは開かず、範囲とフレームレートを直接指定する）。 */
+      loadVideo: (file: File, start: number, end: number, fps: number) => Promise<void>
       setParams: (patch: Partial<Params>) => void
       setBackground: (file: File | null) => Promise<void>
       /** パラメータを一時的に変えて同期的に描画し、GPU 完了までの ms を返す。 */
@@ -33,6 +39,11 @@ type Status =
   | { kind: 'loading'; done: number; total: number }
   | { kind: 'error'; message: string }
 
+/** フレームの読み込み元。解像度を変えたときの読み直しのため、直近のものを覚えておく。 */
+type LoadSource =
+  | { kind: 'images'; files: File[] }
+  | { kind: 'video'; file: File; start: number; end: number; fps: number }
+
 interface Info {
   frames: number
   width: number
@@ -47,7 +58,7 @@ function errorMessage(e: unknown): string {
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const rendererRef = useRef<AfterimageRenderer | null>(null)
-  const filesRef = useRef<File[]>([])
+  const sourceRef = useRef<LoadSource | null>(null)
   const loadSeq = useRef(0)
 
   const [params, setParams] = useState<Params>(DEFAULT_PARAMS)
@@ -56,6 +67,7 @@ export default function App() {
   const [hasBg, setHasBg] = useState(false)
   const [bgTick, setBgTick] = useState(0)
   const [dragging, setDragging] = useState(false)
+  const [videoFile, setVideoFile] = useState<File | null>(null) // 取り込みダイアログで開いている動画
   const [exporting, setExporting] = useState<ExportProgress | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -81,20 +93,34 @@ export default function App() {
     }
   }, [])
 
-  const load = useCallback(async (files: File[], maxWidth: number) => {
+  const load = useCallback(async (source: LoadSource, maxWidth: number) => {
     const renderer = rendererRef.current
     if (!renderer) return
-    const images = sortByName(files.filter(isImageFile))
-    if (images.length < 2) {
+    const images = source.kind === 'images' ? sortByName(source.files.filter(isImageFile)) : []
+    if (source.kind === 'images' && images.length < 2) {
       setStatus({ kind: 'error', message: 'Select at least 2 frame images.' })
       return
     }
     const seq = ++loadSeq.current
-    setStatus({ kind: 'loading', done: 0, total: images.length })
+    const onProgress = (done: number, total: number) => {
+      if (seq === loadSeq.current) setStatus({ kind: 'loading', done, total })
+    }
+    // 画像は枚数が最初から分かる。動画は開いて調べるまで分からない（total 0 = 不定）
+    setStatus({ kind: 'loading', done: 0, total: source.kind === 'images' ? images.length : 0 })
     try {
-      const res = await decodeFrames(images, maxWidth, (done, total) => {
-        if (seq === loadSeq.current) setStatus({ kind: 'loading', done, total })
-      })
+      let res: DecodedFrames
+      if (source.kind === 'images') {
+        res = await decodeFrames(images, maxWidth, onProgress)
+      } else {
+        const reader = await openVideo(source.file)
+        try {
+          res = await reader.decode({
+            start: source.start, end: source.end, fps: source.fps, maxWidth, onProgress,
+          })
+        } finally {
+          reader.close()
+        }
+      }
       if (seq !== loadSeq.current) {
         res.bitmaps.forEach((b) => b.close())
         return
@@ -111,14 +137,29 @@ export default function App() {
 
   const onFiles = useCallback((files: File[]) => {
     if (exporting) return // 書き出し中はフレームを差し替えない
-    filesRef.current = files
-    void load(files, params.maxWidth)
+    // 動画だけが渡されたら、範囲とフレームレートを決めるダイアログを開く
+    if (files.length > 0 && files.every(isVideoFile)) {
+      setVideoFile(files[0])
+      return
+    }
+    const source: LoadSource = { kind: 'images', files }
+    sourceRef.current = source
+    void load(source, params.maxWidth)
   }, [load, params.maxWidth, exporting])
 
-  // 処理解像度を変えたら、保持しているファイルを読み直す
+  const onVideoImport = useCallback((file: File, s: VideoImportSettings) => {
+    setVideoFile(null)
+    const source: LoadSource = { kind: 'video', file, start: s.start, end: s.end, fps: s.fps }
+    sourceRef.current = source
+    setFps(Math.max(1, Math.min(60, Math.round(s.fps)))) // 再生・書き出しの速さを、取り出したフレームレートに合わせる
+    void load(source, params.maxWidth)
+  }, [load, params.maxWidth])
+
+  // 処理解像度を変えたら、保持している読み込み元（画像 / 動画）から読み直す
   useEffect(() => {
-    if (filesRef.current.length === 0) return
-    const id = setTimeout(() => void load(filesRef.current, params.maxWidth), 300)
+    const source = sourceRef.current
+    if (!source) return
+    const id = setTimeout(() => void load(source, params.maxWidth), 300)
     return () => clearTimeout(id)
   }, [params.maxWidth, load])
 
@@ -209,8 +250,15 @@ export default function App() {
     if (!import.meta.env.DEV) return
     window.__oa = {
       load: async (files) => {
-        filesRef.current = files
-        await load(files, params.maxWidth)
+        const source: LoadSource = { kind: 'images', files }
+        sourceRef.current = source
+        await load(source, params.maxWidth)
+      },
+      loadVideo: async (file, start, end, videoFps) => {
+        const source: LoadSource = { kind: 'video', file, start, end, fps: videoFps }
+        sourceRef.current = source
+        setFps(Math.max(1, Math.min(60, Math.round(videoFps))))
+        await load(source, params.maxWidth)
       },
       setParams: patch,
       setBackground: onBackgroundFile,
@@ -302,17 +350,20 @@ export default function App() {
         {loading && (
           <Paper elevation={8} sx={{ p: 3, width: 'min(420px, 80vw)' }}>
             <Typography variant="h6" gutterBottom>Loading frames…</Typography>
+            {/* 総数がまだ分からない間（動画を開いて調べている間）は、不定の進捗にする */}
             <LinearProgress
-              variant="determinate"
-              value={(loading.done / Math.max(1, loading.total)) * 100}
+              variant={loading.total > 0 ? 'determinate' : 'indeterminate'}
+              value={loading.total > 0 ? (loading.done / loading.total) * 100 : 0}
               sx={{ height: 10, borderRadius: 5 }}
             />
             <Typography variant="body1" sx={{ mt: 1.5, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
-              {loading.done} / {loading.total}
+              {loading.total > 0 ? `${loading.done} / ${loading.total}` : 'Reading the video…'}
             </Typography>
           </Paper>
         )}
       </Backdrop>
+
+      <VideoImportDialog file={videoFile} onCancel={() => setVideoFile(null)} onImport={onVideoImport} />
 
       <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', bgcolor: '#0b0b0d' }}>
         <Box
@@ -366,6 +417,11 @@ export default function App() {
               Folder…
               <input hidden type="file" multiple
                 ref={(el) => { el?.setAttribute('webkitdirectory', '') }}
+                onChange={(e) => { onFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
+            </Button>
+            <Button component="label" size="small" variant="contained" disabled={exporting !== null}>
+              Video…
+              <input hidden type="file" accept="video/*,.mkv"
                 onChange={(e) => { onFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
             </Button>
             <Button component="label" size="small" variant="outlined" disabled={exporting !== null}>

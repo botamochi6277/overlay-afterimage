@@ -74,50 +74,74 @@ export const DEFAULT_PARAMS: Params = {
   auraRadius: 8,
 }
 
+// ---------------------------------------------------------------- プリセット ---
+//
+// プリセットは「推奨設定」で、目的ごとのグループに分ける。1 つのグループは、その目的に
+// 関わるパラメータだけを書き換える（残像の見た目を選んでも、背景の暗さは変わらない）。
+// プリセットは「押すと値をまとめて適用する」だけの操作で、選択状態は持たない。
+
 export interface Preset {
+  id: string
   label: string
+  /** 押したときに書き換える値。 */
   values: Partial<Params>
 }
 
-export const PRESETS: Preset[] = [
+export interface PresetGroup {
+  id: string
+  title: string
+  /** グループの説明（何が変わるか）。 */
+  hint: string
+  presets: Preset[]
+}
+
+export const PRESET_GROUPS: PresetGroup[] = [
   {
-    label: 'Trans-AM red',
-    values: {
-      color: DEFAULT_PARAMS.color,
-      tint: DEFAULT_PARAMS.tint,
-      strength: DEFAULT_PARAMS.strength,
-      fade: DEFAULT_PARAMS.fade,
-      trail: DEFAULT_PARAMS.trail,
-      trailStep: DEFAULT_PARAMS.trailStep,
-      glow: DEFAULT_PARAMS.glow,
-      glowStrength: DEFAULT_PARAMS.glowStrength,
-      aura: DEFAULT_PARAMS.aura,
-      auraRadius: DEFAULT_PARAMS.auraRadius,
-      threshold: DEFAULT_PARAMS.threshold,
-      softness: DEFAULT_PARAMS.softness,
-      maskBlur: DEFAULT_PARAMS.maskBlur,
-      limitToMotion: DEFAULT_PARAMS.limitToMotion,
-      dim: DEFAULT_PARAMS.dim,
-      dimTint: DEFAULT_PARAMS.dimTint,
-      vignette: DEFAULT_PARAMS.vignette,
-    },
+    id: 'afterimage',
+    title: 'Afterimage & aura',
+    hint: 'Color, trail length, glow and aura of the afterimage.',
+    presets: [
+      {
+        id: 'trans-am-red',
+        label: 'Trans-AM red',
+        values: {
+          color: '#ff3c14', tint: 0.8, strength: 0.85, fade: 1.5,
+          trail: 8, trailStep: 1,
+          glow: 10, glowStrength: 2, aura: 0.8, auraRadius: 8,
+        },
+      },
+      {
+        id: 'blue',
+        label: 'Blue',
+        values: {
+          color: '#3aa0ff', tint: 0.9, strength: 0.85, fade: 1.5,
+          trail: 6, trailStep: 3,
+          glow: 10, glowStrength: 2, aura: 0.35, auraRadius: 8,
+        },
+      },
+    ],
   },
   {
-    label: 'Blue, dark background',
-    values: {
-      color: '#3aa0ff',
-      tint: 0.9,
-      trail: 6,
-      trailStep: 3,
-      aura: 0.35,
-      threshold: 45,
-      glow: 10,
-      auraRadius: 8,
-      maskBlur: 1.5,
-      limitToMotion: 30,
-      dim: 0.2,
-      dimTint: '#9fb8ff',
-      vignette: 0.4,
-    },
+    id: 'background',
+    title: 'Background',
+    hint: 'Dark dims everything except the subject, and also sets the mask threshold and Limit to motion. It looks cleanest with a background image loaded.',
+    presets: [
+      {
+        id: 'original',
+        label: 'Original',
+        values: {
+          dim: 1, dimTint: '#ffffff', vignette: 0,
+          threshold: 30, softness: 20, maskBlur: 1.5, limitToMotion: 0,
+        },
+      },
+      {
+        id: 'dark',
+        label: 'Dark',
+        values: {
+          dim: 0.2, dimTint: '#9fb8ff', vignette: 0.4,
+          threshold: 45, softness: 20, maskBlur: 1.5, limitToMotion: 30,
+        },
+      },
+    ],
   },
 ]
