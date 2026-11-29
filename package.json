@@ -2,6 +2,7 @@
   "name": "overlay-afterimage",
   "private": true,
   "version": "0.0.0",
+  "description": "Trans-AM style motion afterimage effect that runs entirely in your browser (WebGL2).",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -266,14 +266,6 @@ export class AfterimageRenderer {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.w, this.h, gl.RGBA, gl.UNSIGNED_BYTE, c)
   }
 
-  get hasBackgroundImage(): boolean {
-    return this.bgImage !== null
-  }
-
-  get frameCount(): number {
-    return this.count
-  }
-
   // ---------------------------------------------------------- 描画補助 ---
 
   private target(tex: WebGLTexture, layer?: number): void {

@@ -6,7 +6,7 @@
 
 `overlay_images` フォルダの Python スクリプト（`afterimage.py`、`make_background.py`）の Web 版です。処理の中身は同じで、古典的な画像処理だけを使います（機械学習モデルは使いません）。
 
-## 機能（現在のマイルストーン: 静止画プレビュー）
+## 機能
 
 - 連番フレームをドラッグ＆ドロップ（ファイルまたはフォルダごと）か、ボタンで読み込む。
 - 動画ファイル（MP4、MOV、WebM、MKV）を直接読み込む。ダイアログで、選んだ範囲の最初と最後のフレームを確認しながら、取り出すフレームレートを決めて、ブラウザ内でフレームを取り出す。
@@ -95,7 +95,7 @@ npm run preview  # dist/ を配信
 
 - ソース構成: `src/gl/`（シェーダと WebGL2 レンダラ）、`src/lib/`（パラメータ、フレームの読み込み）、`src/components/`（MUI の操作部品）、`src/App.tsx`。
 - 開発モードのときだけ、`window.__oa` が `load(files)`、`loadVideo(file, start, end, fps)`、`setParams(patch)`、`setBackground(file)`、`bench(patch)`、`exportTest(format, fps, gifWidth)`（ダウンロードせずに書き出した Blob を返す）を公開します。ブラウザのコンソールから手動で試すためのものです。
-- 手元のテスト用フレームは `public/samples/` に置いてください（git の管理対象外です）。
+- 手元のテスト用のフレームや動画は `public/samples/` に置いてください（git の管理対象外です）。Vite は `public/` の中身をすべて `dist/` にコピーするので、自分の PC でビルドした `dist/` には、それらが入ります。手元の `dist/` を手作業でアップロードしないでください。GitHub Actions のワークフローは、クリーンなチェックアウトからビルドするので、影響を受けません。
 
 ## GitHub Pages への公開
 

@@ -6,7 +6,7 @@ A browser app that adds a Trans-AM style (Gundam 00) motion afterimage to a sequ
 
 This is the web port of the Python scripts in `overlay_images` (`afterimage.py`, `make_background.py`). The processing is the same, using classical image processing only (no machine-learning models).
 
-## Features (current milestone: still-image preview)
+## Features
 
 - Load consecutive frames by drag & drop (files or a whole folder) or with the buttons.
 - Load a video file directly (MP4, MOV, WebM, MKV): a dialog shows the first and last frame of the range you pick, and the frames are extracted in the browser at the frame rate you choose.
@@ -95,7 +95,7 @@ npm run preview  # serve dist/
 
 - Source layout: `src/gl/` (shaders and the WebGL2 renderer), `src/lib/` (parameters, frame loading), `src/components/` (MUI controls), `src/App.tsx`.
 - In dev mode only, `window.__oa` exposes `load(files)`, `loadVideo(file, start, end, fps)`, `setParams(patch)`, `setBackground(file)`, `bench(patch)` and `exportTest(format, fps, gifWidth)` (returns the exported Blob without downloading it) for manual testing from the browser console.
-- Put local test frames in `public/samples/` (git-ignored).
+- Put local test frames and videos in `public/samples/` (git-ignored). Vite copies everything in `public/` into `dist/`, so a build on your own machine will contain them: never upload a local `dist/` by hand. The GitHub Actions workflow builds from a clean checkout, so it is not affected.
 
 ## Deploy to GitHub Pages
 
